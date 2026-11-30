@@ -3,6 +3,7 @@ docs/PHASE2-EXTENSION-POINTS.md
 docs/PLAN.md
 docs/TESTING.md
 docs/TASKS.md
+example_notes.txt
 # Python / tooling
 .venv/
 __pycache__/
