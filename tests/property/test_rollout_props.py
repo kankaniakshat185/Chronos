@@ -120,3 +120,41 @@ def test_no_rollout_when_every_pod_is_current() -> None:
     pods = [running(pod_for(dep, f"p{i}"), True) for i in range(3)]
     actions = reconcile(dep, pods)
     assert not any(isinstance(a, CreatePod | DeletePod) for a in actions)
+
+
+@given(st.integers(1, 6), strategies, st.integers(0, 6), st.lists(st.booleans(), max_size=6))
+def test_a_scale_down_mid_rollout_trims_unready_surplus_pods(
+    replicas: int, strategy: tuple[int, int], extra_old: int, new_ready: list[bool]
+) -> None:
+    """Found by the simulator (seed 410): a rollout stalled on unplaceable new pods, then a
+    scale-down left more than replicas + max_surge pods alive, and nothing was removed. One
+    step must remove the surplus that is unready (it costs no availability), and must never
+    take ready pods below the floor to do it."""
+    surge, unavailable = strategy
+    old = deployment(replicas + extra_old, surge, unavailable, "v1")
+    counter = itertools.count()
+    pods = [running(pod_for(old, f"p{next(counter)}"), True) for _ in range(replicas + extra_old)]
+    dep = deployment(replicas, surge, unavailable, "v2")  # scaled down, template changed
+    for ready in new_ready:
+        pods.append(running(pod_for(dep, f"p{next(counter)}"), ready))
+    surplus = len(pods) - (replicas + surge)
+    unready = sum(not p.status.ready for p in pods)
+    deleted = {a.name for a in reconcile(dep, pods) if isinstance(a, DeletePod)}
+    ready_left = sum(p.status.ready for p in pods if p.metadata.name not in deleted)
+    assert ready_left >= min(sum(p.status.ready for p in pods), replicas - unavailable)
+    if surplus > 0:
+        assert len(deleted) >= min(surplus, unready), "unready surplus pods were not removed"
+
+
+def test_the_stall_from_seed_410_trims_its_unplaceable_new_pods() -> None:
+    """The case behind the property above, spelled out: three old pods are ready at the
+    floor, and two new pods can't be placed. Scaling down to three leaves five active pods
+    against replicas + max_surge = 4. The unready new pods must go; no ready pod may."""
+    old = deployment(3, 1, 0, "v1")
+    dep = deployment(3, 1, 0, "v2")
+    counter = itertools.count()
+    pods = [running(pod_for(old, f"p{next(counter)}"), True) for _ in range(3)]
+    pods += [running(pod_for(dep, f"p{next(counter)}"), False) for _ in range(2)]
+    deleted = {a.name for a in reconcile(dep, pods) if isinstance(a, DeletePod)}
+    assert len(deleted) >= 1, "the surplus was never removed"
+    assert all(not p.status.ready for p in pods if p.metadata.name in deleted)

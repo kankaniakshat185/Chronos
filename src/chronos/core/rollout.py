@@ -60,11 +60,26 @@ def step(dep: Deployment, active: Sequence[Pod], current_hash: str) -> Step:
     # Old pods: unready ones cost nothing; ready ones only within `may_take`. Overall, keep
     # at least `replicas - max_unavailable` pods: with no surge room (max_surge = 0) the
     # only way forward is to go below `replicas` first, which is what max_unavailable allows.
+    # Surplus over replicas + max_surge (a scale-down in the middle of a rollout): unready
+    # pods are removed first, whatever their template, because they cost no availability.
+    # Without this, pods that can never be placed would hold the surge bound forever.
+    gone = {p.metadata.name for p in delete}
+    surplus = len(active) - len(gone) - (replicas + surge)
+    if surplus > 0:
+        for p in sorted((q for q in active if not q.status.ready), key=_order):
+            if surplus <= 0:
+                break
+            if p.metadata.name not in gone:
+                delete.append(p)
+                gone.add(p.metadata.name)
+                surplus -= 1
     budget = len(active) + create - (replicas - unavailable)
     budget -= len(delete)
     for p in sorted(old, key=_order):
         if budget <= 0:
             break
+        if p.metadata.name in gone:
+            continue
         if p.status.ready:
             if may_take <= 0:
                 continue

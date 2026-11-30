@@ -2,7 +2,7 @@
 
 Chronos makes strong claims: "never more than R replicas", "an acknowledged write survives a crash", "a pod never lands on a node without enough slots". Each claim is backed by tests. But a passing test only proves something if it *would fail* when the claim breaks. This log records how that was checked: by deliberately breaking the code that upholds each claim and confirming that a test notices.
 
-It covers the MVP through PM-9b (71 hand-made mutations plus the simulator's 11 canaries so far), and gets a new entry every time a guarantee is added.
+It covers the MVP through PM-9b (69 code mutations, in 73 log entries; four entries aren't injected code changes: #25 checks the harness, #55 plants a fault, #69 mutates test code, #70 is a real bug, plus the simulator's 11 canaries), and gets a new entry every time a guarantee is added.
 
 ---
 
@@ -166,6 +166,8 @@ For this block the mutations were run by a small script (kept outside the repo) 
 | 69 | The simulator really admits templates through the workload type (X-4) | the test-only type rejects every template (a mutation in test code) | the simulator seam proof | ✅ caught: no widget deployment could be created |
 | 70 | Another kind's controller can own pods (X-6; Stage 2's Job) | none needed: the bug was already there | a new test: a pod owned by a test-only kind must survive | ❌ the **existing code failed it**: the deployment controller deleted the pod within 2 s as an orphan of a Deployment (see 3.12). Fixed; the test is green |
 | 71 | The agent's metrics server starts without a reverse DNS lookup | `HTTPServer.server_bind` restored | the new unit test (`getfqdn` raises) | ✅ caught: "reverse DNS lookup of '127.0.0.1'" |
+| 72 | A scale-down mid-rollout trims unready surplus pods (found by the nightly simulator, seed 410) | `surplus = 0`: the surplus is never trimmed | the seed-410 unit test, and the property test over scale-downs | ✅ caught by both (the property test alone missed it at first: its random cases didn't reach the stall, so a deterministic case was added) |
+| 73 | Nothing from a cut-off node runs past E (when replacements may start): the new simulator check | the agent and the shims never SIGKILL past E (only the graceful fence remains) | the simulator's new S3 check (a live process past E + one poll after the last accepted heartbeat) | ✅ caught: S3 on 26 of the first 188 seeds |
 
 ### PM-4: canaries (the simulator's own "test the tests", TESTING.md 6.5)
 
@@ -189,7 +191,7 @@ Since PM-9a, `disable_expectations` is also caught as S7 (10 of its 14 detection
 
 `tests/sim/test_canaries.py` scans seeds from 0 for each canary and fails if its whole budget (200-1 000 seeds) passes clean. Two canaries started at 0/40; neither could be fixed by changing the canary (see 4.10 and 4.11).
 
-**Score:** of 68 code mutations, 55 were caught on the first try and 13 survived (5 up to PM-2, 2 in PM-3, 1 in PM-4, 1 in PM-5, 2 in PM-6, 2 in PM-9a). Every survivor led to a new or redesigned test, and all 68 are caught now. (#69 mutates test code; #70 is a real bug rather than an injected one.) (#55 plants a fault instead of changing code.) One more (#39) was caught only by the slow end-to-end test and got a focused one. Entry 25 checked the test harness itself rather than the code.
+**Score:** of 69 code mutations, 56 were caught on the first try and 13 survived (5 up to PM-2, 2 in PM-3, 1 in PM-4, 1 in PM-5, 2 in PM-6, 2 in PM-9a). Every survivor led to a new or redesigned test, and all 69 are caught now. (#69 mutates test code; #70 is a real bug rather than an injected one.) (#55 plants a fault instead of changing code.) One more (#39) was caught only by the slow end-to-end test and got a focused one. Entry 25 checked the test harness itself rather than the code.
 
 ---
 
@@ -313,6 +315,9 @@ The first version of the S7 surge check counted active pods against `replicas` e
 ### 4.18 Regression seeds that silently changed meaning (PM-9a)
 `tests/sim/regressions.txt` replays seeds by number, and a seed's schedule comes from the generator. Adding the Tier 2 actions to the generator's random stream gave every seed a new schedule, so seeds 9, 24 and 25 no longer replayed the schedules that found their bugs, and nothing failed. A test also broke: the minimizer could no longer shrink seed 1's failure to a single deploy. **Fix:** the Tier 2 actions come from a second random stream (`scenario-<seed>-tier2`). Every seed keeps its old schedule entry for entry, checked across 300 seeds against the previous commit's generator, and only gains entries. **Lesson:** a regression list that stores seeds depends on the generator; extend the generator without disturbing what it already produces.
 
+### 4.19 A bound that started its clock too early, and a fix for a bug that wasn't there (nightly, 2026-11)
+The first full nightly run failed four seeds on S4: a workload ran 0.01-0.03 s past `lease + F + poll + K`. Each was a whole-node freeze that thawed after `lease + F`. Nothing can fence a frozen node, so the stop begins at the thaw, and K counts from there. The check assumed the fence could always begin at `lease + F`. **Fix:** S4 counts from the later of `lease + F` and the thaw. Before settling on that, I suspected a real gap: a graceful stop begun after `E - K` could outlive E. I added a SIGKILL-after-`E - K` rule and a canary that removed it. The canary was never detected, even on the 25 seeds whose thaws landed in that window, because the existing kill-at-E rule cuts every stop off at E anyway. So the rule was reverted, and the guarantee it was meant to protect became an explicit check instead (#73). **Lesson:** when a check fails, find out whether the check or the code is wrong; and when you think you've found a gap, plant the bug first. If the simulator can't see it, find out why before writing a fix.
+
 ### 4.12 The simulator hung (PM-4)
 One seed under `fence_after_eviction` pegged a CPU forever. A simulated process start took zero time, so "kill past E" and "start again" alternated at one virtual instant without end. Starts now take 1-20 ms (fork + exec), and the engine raises a `SimError` for a livelock (100 000 events at one instant) or a runaway (2 million events) instead of hanging. **Lesson:** a test harness needs its own guard against running forever.
 
@@ -361,7 +366,7 @@ Bugs in Chronos itself, each caught by a test before it shipped:
 
 ## 7. Talking points
 
-- *"How do you know your tests work?"* I break the code on purpose. 39 hand-picked, realistic bugs against named invariants; 32 caught on the first try, 7 survived, and each of those taught me something specific about my tests (sections 3.1–3.7).
+- *"How do you know your tests work?"* I break the code on purpose. 69 code mutations against named invariants; 56 caught on the first try, 13 survived, and each of those taught me something specific about my tests (section 3).
 - *A mutation caught by a flaky test isn't caught* (3.8): check that the failing test is the one that should fail.
 - *Construct the race, don't wait for it* (3.7, and the lost-wakeup test): a stale cache or a write in a 1-line gap won't show up in a real run often enough to trust.
 - *Making the system faster broke two tests* (4.7): they relied on polling's delay.

@@ -204,7 +204,7 @@ class Checker:
                     f"stale {stale}",
                 )
 
-    def _processes(self) -> None:
+    def _processes(self) -> None:  # noqa: PLR0912 (one check after another)
         w = self.w
         now = w.sim.now
         f, k, poll = w.fencing.fence_timeout, w.fencing.termination_grace, w.fencing.shim_poll
@@ -224,11 +224,23 @@ class Checker:
                 if exempt:
                     continue
                 last = w.accepted_send.get(node.name, -math.inf)
-                if now - last > f + poll + k + EPS:
+                # The fence can't start before the node runs again: a node thawed past
+                # lease + F gets its K from the thaw, not from the lease.
+                start = max(last + f, node.resumed_at)
+                if now - start > poll + k + EPS:
                     raise Violation(
                         "S4", f"node {node.name}: pid {proc.pid} ({proc.pod}) still runs "
                         f"{now - last:.3f}s after the last accepted heartbeat was sent "
-                        f"(bound F + poll + K = {f + poll + k:g}s)",
+                        f"(fence starts at {start - last:.3f}s, bound + poll + K = {poll + k:g}s)",
+                    )  # fmt: skip
+                # Replacements may start once the server has evicted the node, at E after
+                # its last accepted heartbeat: nothing from this node may run past that.
+                if now - last > node.eviction_timeout + poll + EPS:
+                    raise Violation(
+                        "S3", f"node {node.name}: pid {proc.pid} ({proc.pod}) still runs "
+                        f"{now - last:.3f}s after the last accepted heartbeat was sent, past "
+                        f"the eviction timeout E = {node.eviction_timeout:g}s: replacements "
+                        "may already be running",
                     )  # fmt: skip
                 facts = self.pods.get(proc.uid)
                 if proc.owner is not None and not (facts is not None and facts.terminating):

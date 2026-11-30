@@ -69,7 +69,7 @@ The faults had healed, but the system kept its own outage going. That's a **meta
 
 ## Testing the tests
 
-Every guarantee in Chronos has a test. I checked each one by breaking the code that upholds it, one plausible bug at a time, and seeing whether a test failed. Of 68 such mutations, 13 survived the first time. The survivors were more instructive than the catches:
+Every guarantee in Chronos has a test. I checked each one by breaking the code that upholds it, one plausible bug at a time, and seeing whether a test failed. Of 69 such mutations, 13 survived the first time. The survivors were more instructive than the catches:
 
 *   A determinism test that compared two runs' outputs but couldn't see their **order**.
 *   A freeze test that passed because the agent rescued the situation the shim was supposed to handle.

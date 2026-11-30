@@ -22,7 +22,7 @@ A small container orchestrator in the spirit of Kubernetes, built from scratch i
 *   **Rolling updates** under `max_surge` / `max_unavailable`; **readiness and liveness probes** (exec, HTTP, TCP); **memory limits** (killed as `OOMKilled`); **cordon and drain**.
 *   **Observability:** events (`chronosctl describe` says why a pod is Pending), JSON logs with trace ids, 14 Prometheus metrics and a provisioned Grafana dashboard.
 *   **Extension seams** for new resources, scheduler plugins, workload types, resource providers, kinds and controllers, each a registry of a protocol, proven by test-only extensions that run end to end with no production changes.
-*   **590 tests:** unit, Hypothesis property and stateful tests, a client contract suite run against both clients, real-process integration, crash-point durability, a deterministic simulator with 11 canary bugs, and chaos on real processes.
+*   **590 tests** in the default run (593 with the chaos and observability suites): unit, Hypothesis property and stateful tests, a client contract suite run against both clients, real-process integration, crash-point durability, a deterministic simulator with 11 canary bugs, and chaos on real processes.
 
 ## System Architecture
 
@@ -125,7 +125,7 @@ Five of the [24 architecture decisions](docs/adr/README.md), each with what was 
 
 **Approach**: For every guarantee, break the code that upholds it with a one-line, marked mutation, run the tests that should catch it, and record the result, including the failures, in [`docs/testing-the-tests.md`](docs/testing-the-tests.md).
 
-**Result**: Of **67** mutations, 54 were caught on the first try; **13 survived**, and each led to a new or redesigned test. Two examples: a test of upgrade compatibility that could never fail because both sides of its comparison came from the same code (now pinned to a value from the previous version), and an extension seam test whose test-only controller didn't own pods, which hid a bug that would have deleted every Stage 2 Job's pods (found, fixed, now tested).
+**Result**: Of **69** code mutations, 56 were caught on the first try; **13 survived**, and each led to a new or redesigned test. Two examples: a test of upgrade compatibility that could never fail because both sides of its comparison came from the same code (now pinned to a value from the previous version), and an extension seam test whose test-only controller didn't own pods, which hid a bug that would have deleted every Stage 2 Job's pods (found, fixed, now tested).
 
 **Tradeoff**: Curated by hand, not exhaustive like a mutation-testing tool; the canaries re-check the most important protections on every PR.
 
