@@ -1,6 +1,8 @@
 <h1 align="center">Chronos</h1>
 
-A small container orchestrator in the spirit of Kubernetes, built from scratch in Python: declarative desired state, a versioned store with compare-and-swap and a write-ahead log, a filter/score scheduler, watches and informers, heartbeats and failure detection, self-fencing nodes, rolling updates and probes. Workloads are real OS processes. Every guarantee here is backed by three things: a property or real-process test that states it, a deterministic simulator that checks it after every event of thousands of seeded fault schedules, and a mutation check showing that test fails when the code that upholds the guarantee is broken.
+A small Kubernetes-style orchestrator built from scratch in Python: declarative desired state, a versioned store with compare-and-swap and a write-ahead log, a filter/score scheduler, watches and informers, heartbeats and failure detection, self-fencing nodes, rolling updates and probes. Workloads are real OS processes, not containers.
+
+The key guarantees are each checked three ways: a property or real-process test that states the guarantee, a deterministic simulator that verifies it after every event across thousands of seeded fault schedules, and a mutation check showing the test fails when the code that upholds the guarantee is broken.
 
 <p align="center">
   <a href="#features">Features</a> ·
@@ -202,7 +204,7 @@ What still limits Chronos, as measured:
 These stay true at the end of Stage 1; they are trade-offs, not missing work.
 
 1. **A control-plane outage longer than `fence_timeout` stops every workload (fencing Option A).** Agents can't tell a dead control plane from a partition, so they fence. This trades availability for safety (no duplicates). Real Kubernetes keeps pods running while the API server is down; Chronos deliberately doesn't. When the control plane returns, startup grace prevents evictions and agents restart their still-bound pods (L4). A smarter fencing rule (e.g. peer checks) was rejected as too complex; the real fix is control-plane HA, which is in the Backlog (P11.x, ADR-0018). Tested by U2.2 (b) ([`test_long_outage_fences_everything_then_reconverges`](tests/integration/test_control_plane_restart.py)).
-2. **"No duplicate replicas" (S3/S4) is scoped to agent pause, agent crash and network partition.** For a **whole-node freeze** (a VM pause that stops the shims too), there's a bounded window of **at most one shim poll (100 ms)** after the node resumes, during which a stale workload may run alongside its replacement before the shim SIGKILLs it. Kubernetes has the same limit. The README must not claim "no duplicates under any pause".
+2. **"No duplicate replicas" (S3/S4) is scoped to agent pause, agent crash and network partition.** For a **whole-node freeze** (a VM pause that stops the shims too), there's a bounded window of **at most one shim poll (100 ms)** after the node resumes, during which a stale workload may run alongside its replacement before the shim SIGKILLs it. Kubernetes has the same limit. 
 3. **Fencing assumes the node's monotonic clock keeps advancing across a freeze.** That holds for Chronos's single-host setup (all "nodes" share the host clock). On real VMs it depends on the hypervisor's clock handling; if the guest clock stalled, the window in #2 could extend up to `fence_timeout`.
 
 ## Code Quality
